@@ -1,26 +1,27 @@
 <!doctype html>
-<html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#ffffff"><script>try{document.documentElement.dataset.theme=localStorage.getItem("normalone_color_theme")==="dark"?"dark":"light";}catch{document.documentElement.dataset.theme="light";}</script><title>Normal One — Math 3 Exam Studio</title><style>.return-home{position:fixed;z-index:999;bottom:14px;left:14px;background:var(--bg-elev,#fff);color:var(--text,#132137);border:1px solid var(--line,#d7dfe9);border-radius:25px;padding:10px 15px;font:600 13px system-ui;text-decoration:none;box-shadow:0 6px 26px #0002}</style>
-<link rel="stylesheet" href="style.css"><script>window.MathJax={tex:{inlineMath:[["$","$"],["\\(","\\)"]],displayMath:[["$$","$$"]],packages:{'[+]':['ams']}},svg:{fontCache:'global'},startup:{typeset:false}};</script>
-<script defer src="assets/mathjax.js"></script><script defer src="questions.js"></script><script defer src="app.js"></script>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f9fc">
+  <title>Normal One | Engineering Exam Studio</title>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('normalone_color_theme')==='dark'?'dark':'light'}catch{}</script>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="data.js"></script>
+  <script defer src="transcriptions.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
-<div class="noise"></div><a href="../index.html" class="return-home">← All Courses</a><header class="topbar"><a href="#" class="brand" id="brand"><span class="brand-icon">N<span class="brand-dot">.</span></span><span>Normal One <small>EXAM STUDIO / MATH 03</small></span></a><div class="topright"><span class="top-chip offline-chip"><span class="live-dot"></span> OFFLINE READY</span><button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Toggle light and dark mode"><span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">Dark mode</span></button></div></header>
-<main id="screen" class="wrap"></main><footer class="footer"><span>Normal One • Mathematics III</span><span>Made for focused practice. Based on independently checked answers.</span></footer>
-<div class="overlay hide" id="confirmOverlay"><div class="dialog"><div class="dialog-symbol">!</div><h3 id="dialogTitle">Submit your exam?</h3><p id="dialogText"></p><div class="dialog-actions"><button class="btn secondary" id="cancelDialog">Keep solving</button><button class="btn primary" id="acceptDialog">Submit exam</button></div></div></div>
-<div class="overlay hide" id="timerOverlay" role="dialog" aria-modal="true" aria-labelledby="timerTitle">
-  <div class="dialog timer-dialog">
-    <div class="dialog-symbol">◷</div>
-    <h3 id="timerTitle">Choose your exam timer</h3>
-    <p id="timerIntro">Choose the countdown or an unlimited study session.</p>
-    <div class="time-inputs" id="timeInputs">
-      <label class="time-field">Hours<input id="timerHours" type="number" inputmode="numeric" min="0" max="9999" step="1" value="3"></label>
-      <label class="time-field">Minutes<input id="timerMinutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="0"></label>
-      <label class="time-field">Seconds<input id="timerSeconds" type="number" inputmode="numeric" min="0" max="59" step="1" value="0"></label>
-    </div>
-    <label class="untimed-choice"><input type="checkbox" id="timerUnlimited"> No time limit (untimed practice)</label>
-    <div id="timerError" class="form-error" role="alert"></div>
-    <div class="dialog-actions"><button class="btn secondary" id="timerCancel">Cancel</button><button class="btn primary" id="timerConfirm">Start exam →</button></div>
-  </div>
-</div>
+  <header class="topbar">
+    <button type="button" class="brand" id="logo" title="All courses"><span class="brandmark">N<span>.</span></span><span>Normal One<small>ENGINEERING EXAM STUDIO</small></span></button>
+    <div class="rightbar"><span class="offlinepill"><span class="green-dot"></span> GitHub Pages ready</span><button type="button" id="themeToggle" class="themeBtn" aria-label="Switch theme"><span id="themeIcon">☾</span> <span id="themeText">Dark mode</span></button></div>
+  </header>
+  <main id="app" class="container"></main>
+  <footer class="footer"><span>Normal One · Engineering Exam Studio</span><span>Question keys checked separately from handwritten annotations. Unverified scans are never auto-graded.</span></footer>
+  <dialog id="timerDialog" class="dialog"><form method="dialog" id="timerForm"><div class="dialogHead"><div class="eyebrow">EXAM SETUP</div><h2>Choose your timer</h2><p>You can change the remaining time while solving, or practise without a timer.</p></div>
+    <div class="timeGrid"><label>Hours<input id="hours" type="number" min="0" max="9999" value="3" inputmode="numeric"></label><label>Minutes<input id="minutes" type="number" min="0" max="59" value="0" inputmode="numeric"></label><label>Seconds<input id="seconds" type="number" min="0" max="59" value="0" inputmode="numeric"></label></div>
+    <label class="checkboxLabel"><input type="checkbox" id="unlimited"> No time limit</label><p class="error" id="timerError" role="alert"></p>
+    <div class="dialogActions"><button type="button" class="button outline" id="cancelTimer">Cancel</button><button type="submit" class="button primary" id="saveTimer">Start exam →</button></div>
+  </form></dialog>
+  <dialog id="submitDialog" class="dialog"><h2>Submit your attempt?</h2><p id="submitText">You can no longer change your answers after submission.</p><div class="dialogActions"><button type="button" class="button outline" id="cancelSubmit">Keep solving</button><button type="button" class="button primary" id="confirmSubmit">Submit now</button></div></dialog>
 </body></html>
