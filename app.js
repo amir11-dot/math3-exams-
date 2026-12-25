@@ -1,297 +1,118 @@
 (() => {
 'use strict';
-
-const Q = window.EXAM_QUESTIONS || [];
-const FILES = window.EXAM_SOURCES || [];
-const $ = s => document.querySelector(s);
-const root = $('#screen');
-const BASE_EXAMS = [
-  {id:'ELE2026',name:'Electrical Engineering · 2026',tag:'OFFICIAL FINAL / CONSOLIDATED',symbol:'⚡',desc:'Model 1 and Model 2 are duplicate versions with shuffled options. One version of each question is kept.',theme:'lime'},
-  {id:'ECE2026',name:'Electronics Engineering · 2026',tag:'OFFICIAL FINAL / MODEL 2',symbol:'◈',desc:'Electronics & Communications final, independently checked and digitized.',theme:'purple'},
-  {id:'ELE2023',name:'Electrical Engineering · 2023',tag:'OFFICIAL FINAL / MODEL 1',symbol:'23',desc:'January 2023 Electrical exam, verified and digitized question by question.',theme:'lime'},
-  {id:'ELE2024',name:'Electrical Engineering · 2024',tag:'OFFICIAL FINAL / MODEL 2',symbol:'24',desc:'January 2024 Electrical exam, with repeated problems consolidated.',theme:'purple'},
-  {id:'MPE2026',name:'Mechanical Engineering · 2026',tag:'OFFICIAL FINAL / MODEL 1',symbol:'26',desc:'Mechanical Engineering final, corrected without relying on handwritten marks.',theme:'lime'}
-];
-const PARTS = [
-  {id:'D',number:'01',label:'Differential Equations',short:'Differential',part:'Differential Equations & Laplace',summary:'ODEs, solution methods, Laplace transforms and applications.',icon:'∂',theme:'lime'},
-  {id:'S',number:'02',label:'Several Variables',short:'Several',part:'Several Variables',summary:'Multivariable calculus, integrals and vector calculus.',icon:'∭',theme:'purple'},
-  {id:'F',number:'03',label:'Full Exams',short:'Full',part:null,summary:'Complete original papers with both Differential and Several questions.',icon:'Σ',theme:'blue'}
-];
-// Full papers retain their original IDs so previously saved combined attempts are preserved.
-// The two focused parts retain their own independent attempts and grading.
-const EXAMS = BASE_EXAMS.flatMap(paper => PARTS.map(part => ({...paper,
-  id:part.id==='F' ? paper.id : paper.id+'-'+part.id,
-  paperId:paper.id,partId:part.id,part:part.part,
-  name:paper.name+' · '+(part.id==='F'?'Full Exam':part.short),desc:paper.desc
-})));
-const DEFAULT_DURATION = 3 * 60 * 60 * 1000;
-const ATTEMPT_KEY = 'normalone_exam_v2_'; // Preserve earlier attempts.
-const TIMER_KEY = 'normalone_timer_pref_';
-const PAGE_KEY = 'normalone_question_page_size';
-const THEME_KEY = 'normalone_color_theme';
-let currentExam = null;
-let attempt = null;
-let atIndex = 0;
-let timerInterval = null;
-let view = 'home';
-let reviewFilter = 'all';
-let timerContext = null;
-let selectedPart = 'D';
-
-function esc(s) { return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
-function setMath(el, str) { el.textContent = str; }
-function math() { if (window.MathJax?.typesetPromise) MathJax.typesetPromise([root]).catch(console.warn); }
-function read(id) { try { return JSON.parse(localStorage.getItem(ATTEMPT_KEY + id) || 'null'); } catch { return null; } }
-function store() { if (attempt) { try { localStorage.setItem(ATTEMPT_KEY + attempt.exam, JSON.stringify(attempt)); } catch (e) { console.warn(e); } } }
-function shuffle(seed,n) { let x=seed>>>0; function rand(){x^=x<<13;x^=x>>>17;x^=x<<5;return(x>>>0)/4294967296;} const a=Array.from({length:n},(_,i)=>i); for(let i=n-1;i>0;i--){let j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
-function hash(s) { let h=2166136261; for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);} return h>>>0; }
-function examQ(exam) { const e=EXAMS.find(x=>x.id===exam); return e?.part ? Q.filter(q=>q.exam===e.paperId && q.part===e.part) : Q.filter(q=>q.exam===exam); }
-function fmtTime(ms) { const secs=Math.max(0,Math.ceil(ms/1000)); return [Math.floor(secs/3600),Math.floor(secs%3600/60),secs%60].map(n=>String(n).padStart(2,'0')).join(':'); }
-function getMarked(q) { return attempt.answers[q.id] ?? null; }
-function attach(selector,handler) { document.querySelectorAll(selector).forEach(el=>el.addEventListener('click',handler)); }
-function isExpired(saved) { return saved && !saved.submitted && saved.deadline != null && saved.deadline <= Date.now(); }
-function isActive(saved) { return saved && !saved.submitted && (saved.deadline == null || saved.deadline > Date.now()); }
-function durationLabel(ms) { return ms == null ? 'No time limit' : fmtTime(ms); }
-function initialPageSize(total) { let size=Number(localStorage.getItem(PAGE_KEY) || 1); return Number.isFinite(size) ? Math.max(1, Math.min(Math.floor(size),total)) : 1; }
-function applyTheme(mode) {
-  const theme=mode==='dark'?'dark':'light';
-  document.documentElement.dataset.theme=theme;
-  const button=$('#themeToggle');
-  if(button){
-    button.setAttribute('aria-label',`Switch to ${theme==='light'?'dark':'light'} mode`);
-    button.setAttribute('aria-pressed',String(theme==='dark'));
-    const icon=button.querySelector('.theme-icon');
-    const label=button.querySelector('.theme-label');
-    if(icon) icon.textContent=theme==='light'?'☾':'☀';
-    if(label) label.textContent=theme==='light'?'Dark mode':'Light mode';
-  }
-  const meta=document.querySelector('meta[name="theme-color"]');
-  if(meta) meta.content=theme==='light'?'#ffffff':'#090f1e';
+const DB=window.NORMAL_ONE_DATA||{courses:[],papers:[],questions:[]};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+const slug={'Energy Issues':'energy','Thermodynamics & Fluids':'thermo','Circuits I':'circuits','Electrical Materials':'materials','Electronics I':'electronics'};
+const root=$('#app');let course=null,tab='digital',attempt=null,view='home',timerId=null,timerMode='new',ticker=null,filter='all',search='';
+const KEY='normalone_allcourses_v1_',THEME='normalone_color_theme',PAGE='normalone_allcourses_pagesize',TIME='normalone_allcourses_time';
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){console.warn(e)}};
+const fetchLocal=(k,fallback=null)=>{try{const x=localStorage.getItem(k);return x==null?fallback:JSON.parse(x)}catch{return fallback}};
+const fmt=(n)=>{let t=Math.max(0,Math.ceil(n/1000));return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(x=>String(x).padStart(2,'0')).join(':')};
+const getCourse=(id)=>DB.courses.find(x=>x.id===id);
+const getQ=(id)=>DB.questions.find(x=>x.id===id);
+const getP=(id)=>DB.papers.find(x=>x.id===id);
+const groupId=(c,y)=>`quiz:${c}:${y}`;
+const questionsFor=(id)=>{const [,c,y]=id.split(':');return DB.questions.filter(q=>q.course===c && q.paper===y)};
+const SOURCE_NAME={"energy:2025":"Final Energy Issue 2025.pdf","energy:2022":"Final 2022 -STF- 01.pdf","thermo:2026":"Thermo&Fluid Final 2026.pdf","circuits:2022":"كهربا 2022.pdf","materials:2025":"Final 2025 .pdf","electronics:2024":"Final 2024 electronics model 1 Answer.pdf"};
+function digitalSource(c,y){return DB.papers.find(p=>slug[p.course]===c&&p.name===SOURCE_NAME[c+":"+y])}
+const attemptKey=id=>KEY+id;
+const read=id=>fetchLocal(attemptKey(id));
+const save=()=>{if(attempt)store(attemptKey(attempt.id),attempt)};
+function themeSet(t){document.documentElement.dataset.theme=t;const b=$('#themeToggle');b.setAttribute('aria-label',t==='light'?'Switch to dark mode':'Switch to light mode');$('#themeIcon').textContent=t==='light'?'☾':'☀';$('#themeText').textContent=t==='light'?'Dark mode':'Light mode';document.querySelector('meta[name=theme-color]').content=t==='light'?'#f7f9fc':'#0e1421'}
+$('#themeToggle').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';themeSet(t);try{localStorage.setItem(THEME,t)}catch{}};
+$('#logo').onclick=home;
+themeSet(document.documentElement.dataset.theme==='dark'?'dark':'light');
+function button(txt,click,cl='primary'){return `<button type="button" class="button ${cl}" ${click}>${txt}</button>`}
+function statsFor(c){const q=DB.questions.filter(x=>x.course===c).length,p=DB.papers.filter(x=>slug[x.course]===c && x.kind==='exam').length;return {q,p}}
+function papersFor(c,kind='exam'){return DB.papers.filter(p=>slug[p.course]===c && p.kind===kind)}
+function paperTitle(p){let s=p.name.replace(/\.pdf$/i,'').replaceAll('_',' ').trim();return s.length>65?s.slice(0,64)+'…':s}
+function yearOf(n){const y=n.match(/20\d\d|201\d/);return y?y[0]:'Archive'}
+function showNav(label){return `<div class="navline"><button type="button" data-home>All courses</button><span> / </span><span>${esc(label)}</span></div>`}
+function bindNav(){document.querySelectorAll('[data-home]').forEach(b=>b.onclick=home)}
+function stopTick(){if(ticker)clearInterval(ticker);ticker=null}
+function home(){stopTick();attempt=null;view='home';course=null;window.scrollTo(0,0);const qTotal=DB.questions.length,pTotal=DB.papers.filter(x=>x.kind==='exam').length;
+root.innerHTML=`<div class="eyebrow">WELCOME / NORMAL ONE</div><section class="hero"><div><h1>Every course. <em>One exam studio.</em></h1><p>Choose a course, practise checked digital questions, or work through original final papers with a customizable timer. Light mode is the default and every attempt is saved in your browser.</p><div class="stats"><span class="stat"><strong>6</strong> courses</span><span class="stat"><strong>${qTotal+202}</strong> digitized questions including Math 3</span><span class="stat"><strong>${pTotal+5}</strong> original exam papers including Math 3</span></div></div><div class="heroArt">∑Ω</div></section>
+<div class="sectionHead"><div><h2>Choose your course</h2><p>Open a subject to see its digital practice and original final papers.</p></div><span class="sectionCount">6 COURSE AREAS</span></div>
+<section class="courseGrid">${DB.courses.map(c=>{const s=statsFor(c.id);return `<article class="courseCard"><div class="courseTop"><span class="courseSymbol tone-${c.tone}">${esc(c.icon)}</span><span class="badge">${c.id==='math3'?'Full digital exams':s.p+' papers'}</span></div><div><h3>${esc(c.name)}</h3><span class="subtitle">${esc(c.subtitle)}</span></div><p>${esc(c.desc)}</p><div class="courseFoot"><span>${c.id==='math3'?'202 checked questions':s.q+' checked digital questions'}</span>${c.id==='math3'?`<a class="button primary small" href="math3/index.html">Open course →</a>`:button('Open course →',`data-course="${c.id}"`,'primary small')}</div></article>`}).join('')}</section>
+<section class="infoStrip"><div class="infoCard"><h3>Digital exams with an answer key</h3><p>Questions in digital practice were selected where a defensible answer could be calculated or verified independently. Solutions appear only after you submit, never during the exam.</p></div><div class="infoCard"><h3>Original papers without invented grades</h3><p>Many supplied papers are scans, handwritten solutions, or diagram-based problems. Open them in a timed paper workspace, save your own answer sheet, and submit without a misleading automatic score.</p></div></section>`;
+document.querySelectorAll('[data-course]').forEach(el=>el.onclick=()=>openCourse(el.dataset.course));}
+function openCourse(id,t='digital'){stopTick();attempt=null;view='course';course=id;tab=t;search='';window.scrollTo(0,0);renderCourse()}
+function renderCourse(){const c=getCourse(course);if(!c)return home();const verified=DB.questions.filter(x=>x.course===course),groups=[...new Set(verified.map(q=>q.paper))].sort((a,b)=>b.localeCompare(a));const papers=papersFor(course),refs=papersFor(course,'reference');
+root.innerHTML=`${showNav(c.name)}<section class="hero heroMini"><div><div class="eyebrow">COURSE / ${esc(c.name)}</div><h1>${esc(c.name)}</h1><p>${esc(c.desc)} Select a verified digital quiz for automatic grading, or start a timed original-paper attempt.</p><div class="stats"><span class="stat"><strong>${verified.length}</strong> independently checked questions</span><span class="stat"><strong>${papers.length}</strong> original exam PDFs</span><span class="stat"><strong>${refs.length}</strong> reference / solution PDFs</span></div></div><div class="courseSymbol tone-${c.tone}" style="height:98px;width:98px;font-size:60px;flex-shrink:0">${esc(c.icon)}</div></section>
+<div class="tabrow"><button class="tab ${tab==='digital'?'on':''}" data-tab="digital">✓ Verified digital practice</button><button class="tab ${tab==='papers'?'on':''}" data-tab="papers">▣ Original final papers</button><button class="tab ${tab==='references'?'on':''}" data-tab="references">⌁ Reference files</button></div>
+<div id="courseTab"></div>`;
+bindNav();document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;renderCourse()});
+const content=$('#courseTab');if(tab==='digital'){
+ content.innerHTML=`<div class="notice"><strong>Grading policy:</strong> Only independently checked questions appear here. These are source-based verified <em>extracts</em>, not a claim that every question on the original scanned paper has been digitized. Where a printed item had duplicate or invalid choices, it was omitted or clarified.</div><div class="sectionHead"><div><h2>Verified digital exam sets</h2><p>Answer all questions before submitting; view explanations afterward.</p></div><span class="sectionCount">${verified.length} QUESTIONS</span></div><div class="testGrid">${groups.map(y=>{const id=groupId(course,y),arr=questionsFor(id),a=read(id);return `<article class="testCard"><div class="itemTop"><span class="itemType">CHECKED DIGITAL SET</span><span class="smallMeta">${esc(y)}</span></div><h3>${esc(c.name)} · ${esc(y)} verified questions</h3><p>${arr.length} manually checked items extracted or carefully restated from the ${esc(y)} paper, including explanations after submission.</p><div class="itemBottom"><span class="smallMeta">${arr.length} questions · Custom timer</span>${button(a?.submittedAt?'View score →':a?'Resume →':'Start quiz →',`data-digital="${esc(id)}"`,'primary small')}</div></article>`}).join('')}</div>`;
+ document.querySelectorAll('[data-digital]').forEach(b=>b.onclick=()=>openAttempt('digital',b.dataset.digital));
+ }else{
+ const list=tab==='papers'?papers:refs;
+ content.innerHTML=`<div class="sectionHead"><div><h2>${tab==='papers'?'Original exam papers':'Reference / solution files'}</h2><p>${tab==='papers'?'Timed paper workspace. Grading is unavailable until a question has a checked answer key.':'Provided for comparison only. Handwritten or published marks are not assumed to be correct.'}</p></div><span class="sectionCount">${list.length} FILES</span></div><input class="searchbar" id="sourceSearch" aria-label="Search exam files" placeholder="Search year, department, or title…" value="${esc(search)}"><div id="paperList"></div>`;
+ const draw=()=>{const filtered=list.filter(p=>p.name.toLowerCase().includes(search.toLowerCase()));$('#paperList').innerHTML=filtered.length?`<div class="paperGrid" style="margin-top:17px">${filtered.map(p=>{const a=read('paper:'+p.id);return `<article class="paperCard"><div class="itemTop"><span class="itemType ${tab==='references'?'muted':''}">${tab==='papers'?'ORIGINAL PAPER':'REFERENCE FILE'}</span><span class="pill">${p.pages} pages · ${esc(yearOf(p.name))}</span></div><h3>${esc(paperTitle(p))}</h3><p>Original uploaded PDF. ${tab==='papers'?'Choose a custom timer, fill a separate answer sheet and submit your attempt.':'Open the reference separately; do not treat marked choices as a verified answer key.'}</p><div class="itemBottom"><a class="button outline small" target="_blank" rel="noopener" href="${esc(encodeURI(p.rel))}">Open PDF ↗</a>${tab==='papers'?button(a?.submittedAt?'View attempt →':a?'Resume paper →':'Start paper →',`data-paper="${p.id}"`,'primary small'):''}</div></article>`}).join('')}</div>`:'<div class="empty">No matching files found.</div>';
+ document.querySelectorAll('[data-paper]').forEach(b=>b.onclick=()=>openAttempt('paper','paper:'+b.dataset.paper));};
+ $('#sourceSearch').oninput=e=>{search=e.target.value;draw()};draw();
+ }
 }
-function toggleTheme(){
-  const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
-  try{localStorage.setItem(THEME_KEY,next);}catch{}
-  applyTheme(next);
+function openAttempt(mode,id){const a=read(id);if(a){attempt=a;course=a.course;view=a.submittedAt?'result':'attempt';if(a.submittedAt)renderResult();else renderExam();return;}timerId=id;timerMode='new';openTimerDialog()}
+function openTimerDialog(){const dlg=$('#timerDialog');const duration=timerMode==='change'?(attempt.deadline==null?null:Math.max(1000,attempt.deadline-Date.now())):fetchLocal(TIME,3*3600000);const s=duration==null?3*3600:Math.ceil(duration/1000);$('#hours').value=Math.floor(s/3600);$('#minutes').value=Math.floor(s/60)%60;$('#seconds').value=s%60;$('#unlimited').checked=duration==null;$('#timerError').textContent='';$('#saveTimer').textContent=timerMode==='change'?'Save remaining time':'Start exam →';$('#timerForm').querySelector('h2').textContent=timerMode==='change'?'Change remaining time':'Choose your timer';toggleInputs();dlg.showModal()}
+function toggleInputs(){const disabled=$('#unlimited').checked;['hours','minutes','seconds'].forEach(id=>{$('#'+id).disabled=disabled})}
+$('#unlimited').onchange=toggleInputs;
+$('#cancelTimer').onclick=()=>$('#timerDialog').close();
+$('#timerForm').onsubmit=e=>{e.preventDefault();const off=$('#unlimited').checked,values=['hours','minutes','seconds'].map(k=>Number($('#'+k).value));if(!off&&(!values.every(Number.isInteger)||values[0]<0||values[0]>9999||values[1]<0||values[1]>59||values[2]<0||values[2]>59||values.every(x=>x===0))){$('#timerError').textContent='Enter a valid duration of at least 1 second, or select No time limit.';return;}
+ const dur=off?null:1000*(values[0]*3600+values[1]*60+values[2]);store(TIME,dur);$('#timerDialog').close();if(timerMode==='change'){attempt.deadline=dur==null?null:Date.now()+dur;attempt.duration=dur;save();renderExam()}else start(timerId,dur)};
+function shuffle(seed,a){let x=seed>>>0;const rand=()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return(x>>>0)/4294967296};const r=a.slice();for(let i=r.length-1;i>0;i--){let j=Math.floor(rand()*(i+1));[r[i],r[j]]=[r[j],r[i]]}return r}
+function hash(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function start(id,duration){let mode=id.startsWith('paper:')?'paper':'digital',c,paper;if(mode==='paper'){paper=getP(id.split(':')[1]);c=slug[paper.course]}else c=id.split(':')[1];const stamp=Date.now(),qs=mode==='digital'?questionsFor(id):[],savedSize=fetchLocal(PAGE,5);attempt={id,mode,course:c,createdAt:stamp,deadline:duration==null?null:stamp+duration,duration,submittedAt:null,answers:{},marked:{},notes:'',paperCount:30,pageSize:Math.min(qs.length||5,Math.max(1,Number(savedSize)||5)),page:0,order:qs.map(q=>q.id),perms:Object.fromEntries(qs.map(q=>[q.id,q.kind==='tf'?[0,1]:shuffle(hash(q.id+stamp),q.choices.map((_,i)=>i))]))};save();view='attempt';renderExam()}
+function countdown(){if(view!=='attempt'||!attempt)return;let left=attempt.deadline==null?null:attempt.deadline-Date.now();const el=$('#timerTime');if(el)el.textContent=left==null?'UNTIMED':fmt(left);$('#timeBox')?.classList.toggle('urgent',left!=null&&left<=15*60*1000);if(left!=null&&left<=0)submit(true)}
+function renderExam(){stopTick();if(!attempt)return home();if(attempt.submittedAt)return renderResult();view='attempt';if(attempt.deadline!=null&&attempt.deadline<=Date.now()){submit(true);return;}const c=getCourse(attempt.course),isDigital=attempt.mode==='digital',qs=isDigital?attempt.order.map(getQ).filter(Boolean):[],p=isDigital?null:getP(attempt.id.split(':')[1]);const title=isDigital?`${c.name} · ${attempt.id.split(':')[2]} Digital Quiz`:paperTitle(p);
+ root.innerHTML=`${showNav(c.name)}<div class="eyebrow">${isDigital?'VERIFIED DIGITAL QUIZ':'ORIGINAL PAPER / UNGRADED PRACTICE'}</div><div class="examToolbar"><div><h2>${esc(title)}</h2><p>${isDigital?`${qs.length} independently checked questions`:`${p.pages} scanned / original PDF pages`} · Your choices save automatically</p></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${isDigital&&digitalSource(attempt.course,attempt.id.split(":")[2])?`<a class="button outline small" href="${esc(encodeURI(digitalSource(attempt.course,attempt.id.split(":")[2]).rel))}" target="_blank" rel="noopener">Original PDF ↗</a>`:""}<div class="timerBox" id="timeBox">◷ <span id="timerTime">--:--:--</span></div><button type="button" class="button outline small" id="changeTimer">Edit timer</button><button type="button" class="button primary small" id="finishExam">Submit exam</button></div></div>
+ <div class="examShell"><div class="examContent" id="examContent"></div><aside class="aside" id="examAside"></aside></div>`;
+ bindNav();$('#changeTimer').onclick=()=>{timerMode='change';openTimerDialog()};$('#finishExam').onclick=askSubmit;
+ if(isDigital)renderDigital(qs);else renderPaper(p);countdown();ticker=setInterval(countdown,800);
 }
-
-function home() {
-  view='home'; clearInterval(timerInterval); currentExam=null; attempt=null;
-  const part=PARTS.find(p=>p.id===selectedPart)||PARTS[0];
-  const papers=EXAMS.filter(ex=>ex.partId===part.id);
-  const byPart=Object.fromEntries(PARTS.map(p=>[p.id,p.id==='F'?Q.length:Q.filter(q=>q.part===p.part).length]));
-  root.innerHTML=`
-  <div class="eyebrow">NORMAL ONE / MATHEMATICS III</div>
-  <section class="hero"><div><h1>Practice each part. <em>Master the full exam.</em></h1><p>Study Differential or Several Variables separately, or choose Full Exams to take the complete original paper with both subjects. Each exam has its own timer, saved answers and score.</p></div><div class="hero-mark">∂ ∭</div></section>
-  <div class="section-title"><h2>Choose your exam section</h2><span>Two focused parts + complete exam papers</span></div>
-  <div class="part-switch" role="group" aria-label="Choose Math 3 exam section">${PARTS.map(p=>`<button type="button" class="part-card ${p.theme} ${p.id===selectedPart?'chosen':''}" data-part="${p.id}" aria-pressed="${p.id===selectedPart}"><span class="part-num">${p.id==='F'?'FULL PAPER / BOTH PARTS':'PART '+p.number}</span><span class="part-main"><b class="part-icon">${p.icon}</b><strong>${esc(p.label)}</strong></span><span class="part-details">${esc(p.summary)}</span><span class="part-footer"><span>${byPart[p.id]} questions across ${BASE_EXAMS.length} papers</span><span>${p.id===selectedPart?'✓ Selected':'Select →'}</span></span></button>`).join('')}</div>
-  <div class="section-title"><div><div class="eyebrow part-selected-label">${part.id==='F'?'COMPLETE PAPERS':'PART '+part.number}</div><h2>${esc(part.label)} · ${part.id==='F'?'Original exam papers':'Exam papers'}</h2></div><span>${byPart[part.id]} questions total · ${papers.length} papers</span></div>
-  <div class="exam-grid">${papers.map(ex=>{const n=examQ(ex.id).length,saved=read(ex.id);return `<article class="exam-card ${ex.theme==='purple'?'purple':''}"><div class="exam-upper"><div class="exam-symbol">${ex.symbol}</div><div class="pill ${ex.theme==='purple'?'purple':''}">${esc(ex.tag)}</div></div><h3>${esc(ex.name.replace(' · '+(part.id==='F'?'Full Exam':part.short),''))}</h3><p class="exam-desc">${esc(ex.desc)}</p><div class="card-bottom"><div class="metrics"><span><b>${n}</b> ${part.id==='F'?'total questions':esc(part.short)+' questions'}</span><span><b>Custom</b> timer</span></div><button class="btn primary" data-start="${ex.id}">${saved?.submitted?'View results →':isActive(saved)?'Resume →':'Set up exam →'}</button></div></article>`}).join('')}</div>
-  <div class="info-grid"><div class="info-card"><h3>Flexible exam practice</h3><p>Choose either subject on its own or take a full paper containing both. Set a custom timer or no time limit, select questions per page, copy questions, and review your score after submitting.</p></div><div class="info-card"><h3>One verified question bank</h3><p>${Q.length} unique questions across the original papers: ${byPart.D} Differential questions and ${byPart.S} Several Variables questions. Full Exams reuse those questions without duplicating them in the bank.</p></div></div>
-  <details class="archive info-card"><summary>Open original source PDFs (${FILES.length} files)</summary><ul>${FILES.map(f=>`<li><a href="${encodeURI(f.path)}" target="_blank" rel="noopener">↗ ${esc(f.name)}</a></li>`).join('')}</ul><p class="notice">Handwritten answer marks in the PDFs are not used as the grading key.</p></details>`;
-  attach('[data-part]',e=>{selectedPart=e.currentTarget.dataset.part;home();});
-  attach('[data-start]',e=>{const id=e.currentTarget.dataset.start,saved=read(id);if(saved?.submitted){attempt=saved;currentExam=id;selectedPart=EXAMS.find(ex=>ex.id===id)?.partId||selectedPart;renderResult();}else if(isActive(saved))resume(id,saved);else openTimerSettings(id,'new');});
+function renderDigital(qs){const total=qs.length,size=Math.max(1,Math.min(total,Number(attempt.pageSize)||1));attempt.page=Math.max(0,Math.min(Math.ceil(total/size)-1,Number(attempt.page)||0));const first=attempt.page*size,last=Math.min(total,first+size),answers=qs.filter(q=>attempt.answers[q.id]!=null).length;const content=$('#examContent');content.innerHTML=`<div class="notice" style="margin-top:0">This is a graded, checked digital extract. Mathematical statements are shown as text, and the correct choices remain hidden until submission.</div><div id="questionCards"></div>${pagination(first,last,total,size)}`;
+ const box=$('#questionCards');qs.slice(first,last).forEach((q,i)=>{
+  const abs=first+i,chosen=attempt.answers[q.id],perm=attempt.perms?.[q.id]||q.choices.map((_,i)=>i),el=document.createElement('section');el.className='qCard';el.id='q-'+abs;
+  el.innerHTML=`<div class="qTop"><span class="qNumber">QUESTION ${String(abs+1).padStart(2,'0')} / ${total}</span><div style="display:flex;gap:7px;flex-wrap:wrap"><button type="button" class="button outline small markButton">${attempt.marked?.[q.id]?'★ Marked':'☆ Mark'}</button><button type="button" class="button outline small copyButton">⧉ Copy question</button></div></div><div class="qQuestion">${esc(q.question)}</div><div class="choices"></div><div class="qFoot"><span class="muted" style="font-size:11px">${q.kind==='tf'?'Choose True or False':'Select one answer'}</span><button class="button outline small clearButton">Clear answer</button></div>`;
+  const choices=el.querySelector('.choices');perm.forEach((original,j)=>{let b=document.createElement('button');b.type='button';b.className='choice'+(chosen===original?' selected':'');b.innerHTML=`<span class="letter">${q.kind==='tf'?'TF'[j]:'ABCD'[j]}</span><span>${esc(q.choices[original])}</span>`;b.onclick=()=>{attempt.answers[q.id]=original;save();renderDigital(qs)};choices.append(b)});
+  el.querySelector('.clearButton').onclick=()=>{delete attempt.answers[q.id];save();renderDigital(qs)};
+  el.querySelector('.markButton').onclick=()=>{attempt.marked??={};attempt.marked[q.id]=!attempt.marked[q.id];save();renderDigital(qs)};
+  el.querySelector('.copyButton').onclick=async(e)=>{let str=`Question ${abs+1}\n${q.question}\n\n${perm.map((n,j)=>`${q.kind==='tf'?'TF'[j]:'ABCD'[j]}. ${q.choices[n]}`).join('\n')}`;const ok=await copyText(str);e.currentTarget.textContent=ok?'✓ Copied':'Copy unavailable';};
+  box.append(el);
+ });
+ $('#examAside').innerHTML=`<h3>Question navigator</h3><p id="progressCount">${answers} of ${total} answered</p><div class="bar"><div class="barFill" style="width:${(answers/Math.max(1,total))*100}%"></div></div><div class="navDots">${qs.map((q,i)=>`<button type="button" class="navDot ${attempt.answers[q.id]!=null?'done':''} ${i>=first&&i<last?'at':''}" data-go="${i}" title="Go to question ${i+1}">${i+1}</button>`).join('')}</div><div style="margin-top:18px;display:grid;gap:8px"><button type="button" class="button primary block" id="asideSubmit">Submit exam →</button><span class="muted" style="font-size:11px">Blue = answered. Marked questions can be reviewed before submitting.</span></div>`;
+ document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{attempt.page=Math.floor(Number(b.dataset.go)/size);save();renderDigital(qs);window.scrollTo({top:150,behavior:'instant'})});$('#asideSubmit').onclick=askSubmit;
+ document.querySelectorAll('[data-pagesize]').forEach(b=>b.onchange=e=>{const n=e.target.value==='all'?total:Number(e.target.value);attempt.pageSize=Math.max(1,Math.min(total,n));attempt.page=0;save();store(PAGE,attempt.pageSize);renderDigital(qs)});
+ document.querySelectorAll('[data-prev]').forEach(b=>b.onclick=()=>{attempt.page=Math.max(0,attempt.page-1);save();renderDigital(qs);window.scrollTo({top:140,behavior:'instant'})});
+ document.querySelectorAll('[data-next]').forEach(b=>b.onclick=()=>{if(last===total){askSubmit();return}attempt.page++;save();renderDigital(qs);window.scrollTo({top:140,behavior:'instant'})});
 }
-
-// New attempts start with a configurable timer, and existing attempts retain their deadline.
-function createAttempt(exam,durationMs) {
-  clearInterval(timerInterval);
-  const stamp=Date.now(),order=examQ(exam).map(q=>q.id),perms=Object.fromEntries(order.map(id=>[id,shuffle(hash(id+'_'+stamp),4)]));
-  attempt={exam,createdAt:stamp,deadline:durationMs==null?null:stamp+durationMs,durationMs,submitted:null,answers:{},order,perms,pageSize:initialPageSize(order.length)};
-  currentExam=exam; selectedPart=EXAMS.find(e=>e.id===exam)?.partId||selectedPart; atIndex=0; reviewFilter='all'; store();
-  enterExam();
+function pagination(first,last,total,size){const selected=size>=total?'all':String(size),opt=[1,5,10,20,'all'].filter(x=>x==='all'||x<=total);if(!opt.some(x=>String(x)===selected))opt.splice(opt.length-1,0,selected);return `<div class="pager"><div><p>Showing ${first+1}–${last} of ${total} · Page ${Math.floor(first/size)+1}/${Math.ceil(total/size)}</p><div style="display:flex;align-items:center;gap:6px;margin-top:8px"><span class="muted" style="font-size:11px">Questions / page</span><select class="pageSelect" data-pagesize>${opt.map(x=>`<option value="${x}" ${String(x)===selected?'selected':''}>${x==='all'?'Show all':x}</option>`).join('')}</select><input class="fieldSmall" type="number" min="1" max="${total}" id="customPageSize" placeholder="Custom" title="Choose any number"><button type="button" class="button outline small" id="applyPageSize">Apply</button></div></div><div class="pagerRight"><button type="button" class="button outline small" data-prev ${first===0?'disabled':''}>← Previous</button><button type="button" class="button primary small" data-next>${last===total?'Review / submit →':'Next page →'}</button></div></div>`}
+// Wire custom page-count field after rendering (delegated; avoids re-render changing chosen value)
+root.addEventListener('click',e=>{const b=e.target.closest('#applyPageSize');if(!b||!attempt||attempt.mode!=='digital')return;const v=Number($('#customPageSize').value),total=attempt.order.length;if(!Number.isInteger(v)||v<1||v>total){$('#customPageSize').focus();return;}attempt.pageSize=v;attempt.page=0;save();store(PAGE,v);renderDigital(attempt.order.map(getQ).filter(Boolean))});
+function renderPaper(p){const src=encodeURI(p.rel),total=attempt.paperCount||30,answered=Object.keys(attempt.answers).filter(k=>attempt.answers[k]!=null).length;
+ $('#examContent').innerHTML=`<div class="paperArea"><div class="itemTop"><div><h3 style="margin:0 0 5px">${esc(p.name)}</h3><p class="muted" style="margin:0;font-size:12px">${p.pages} page original · No verified answer key available</p></div><a class="button outline small" href="${esc(src)}" target="_blank" rel="noopener">Open PDF ↗</a></div><p class="notice">This paper is shown exactly as supplied. You can record answers and submit your attempt, but <strong>it will not invent a score</strong> or use handwritten marks as the correct answers. If the browser PDF preview is unavailable, use Open PDF.</p><iframe class="pdfEmbed" title="Exam source PDF" src="${esc(src)}#toolbar=1"></iframe></div><div class="answerSheet"><h3 style="margin:0 0 9px">Your answer sheet</h3><p class="muted" style="font-size:13px">Enter answers to the printed question numbers when the paper has MCQs. Leave blank or use notes for written questions.</p><div class="paperTools"><label class="smallMeta" for="numberOfQuestions">Numbered rows:</label><input class="fieldSmall" type="number" min="1" max="200" id="numberOfQuestions" value="${total}"><button type="button" class="button outline small" id="applyAnswerCount">Apply</button><span class="pill">No automated grading</span></div><div class="answerGrid">${Array.from({length:total},(_,i)=>`<div class="answerUnit"><label for="paperAnswer${i+1}">Q${i+1}</label><select id="paperAnswer${i+1}" data-paper-answer="${i+1}"><option value="">—</option>${['A','B','C','D','E'].map(x=>`<option value="${x}" ${attempt.answers[String(i+1)]===x?'selected':''}>${x}</option>`).join('')}</select></div>`).join('')}</div><label style="display:block;font-weight:750;font-size:13px;margin:23px 0 8px" for="workingNotes">Working notes / written answers</label><textarea id="workingNotes" placeholder="Write your calculations and written answers here. These notes are saved automatically.">${esc(attempt.notes||'')}</textarea></div>`;
+ $('#examAside').innerHTML=`<h3>Paper practice</h3><p>${p.pages} original PDF pages</p><div class="bar"><div class="barFill" style="width:${100*answered/total}%"></div></div><p>${answered} of ${total} answer rows used</p><div style="display:grid;gap:9px;margin-top:19px"><button type="button" class="button outline block" id="copyNotes">⧉ Copy answers</button><button type="button" class="button primary block" id="asideSubmit">Submit paper →</button></div><p style="margin-top:14px">Written problems and diagram-based exams must be checked manually.</p>`;
+ document.querySelectorAll('[data-paper-answer]').forEach(e=>e.onchange=()=>{const n=e.dataset.paperAnswer;if(e.value)attempt.answers[n]=e.value;else delete attempt.answers[n];save();let nAnswer=Object.keys(attempt.answers).filter(k=>attempt.answers[k]).length;$('#examAside .barFill').style.width=`${100*nAnswer/total}%`;$('#examAside').querySelectorAll('p')[1].textContent=`${nAnswer} of ${total} answer rows used`});
+ $('#workingNotes').oninput=e=>{attempt.notes=e.target.value;save()};$('#asideSubmit').onclick=askSubmit;$('#copyNotes').onclick=async()=>{const x=await copyText(paperAnswers());$('#copyNotes').textContent=x?'✓ Copied!':'Copy unavailable'};
+ $('#applyAnswerCount').onclick=()=>{const n=Number($('#numberOfQuestions').value);if(!Number.isInteger(n)||n<1||n>200)return;attempt.paperCount=n;save();renderPaper(p)};
 }
-function resume(exam,saved) {
-  clearInterval(timerInterval); attempt=saved; currentExam=exam; selectedPart=EXAMS.find(e=>e.id===exam)?.partId||selectedPart; atIndex=0; reviewFilter='all';
-  if(!attempt.pageSize) attempt.pageSize=initialPageSize(attempt.order.length);
-  enterExam();
+function paperAnswers(){const p=getP(attempt.id.split(':')[1]);return `${p.name}\nNormal One · Ungraded paper attempt\n\n${Array.from({length:attempt.paperCount},(_,i)=>`Q${i+1}: ${attempt.answers[String(i+1)]||'—'}`).join('\n')}\n\nNotes:\n${attempt.notes||''}`}
+async function copyText(s){try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(s);return true}}catch{}const t=document.createElement('textarea');t.value=s;t.style.cssText='position:fixed;left:-99999px';document.body.append(t);t.select();let ok=false;try{ok=document.execCommand('copy')}catch{}t.remove();return ok}
+function askSubmit(){const isDigital=attempt.mode==='digital';const a=isDigital?attempt.order.filter(id=>attempt.answers[id]!=null).length:Object.keys(attempt.answers).filter(k=>attempt.answers[k]).length;const total=isDigital?attempt.order.length:attempt.paperCount;$('#submitText').textContent=`You answered ${a} of ${total} ${isDigital?'questions':'answer-sheet rows'}. ${isDigital?'Your checked score and explanations will appear after submission.':'This source PDF has no verified key, so your submission will be saved without a score.'} You cannot edit the attempt afterward.`;$('#submitDialog').showModal()}
+$('#cancelSubmit').onclick=()=>$('#submitDialog').close();$('#confirmSubmit').onclick=()=>{$('#submitDialog').close();submit(false)};
+function submit(expired){if(!attempt||attempt.submittedAt)return;stopTick();attempt.submittedAt=Date.now();attempt.expired=!!expired;save();renderResult()}
+function renderResult(){stopTick();view='result';const c=getCourse(attempt.course),digital=attempt.mode==='digital',qs=digital?attempt.order.map(getQ).filter(Boolean):[],answered=digital?qs.filter(q=>attempt.answers[q.id]!=null).length:Object.keys(attempt.answers).filter(k=>attempt.answers[k]!=null).length,correct=digital?qs.filter(q=>attempt.answers[q.id]===q.answer).length:null;const incorrect=digital?answered-correct:null;const title=digital?`${c.name} · ${attempt.id.split(':')[2]}`:getP(attempt.id.split(':')[1]).name;
+ root.innerHTML=`${showNav(c.name)}<div class="eyebrow">SUBMITTED / ${digital?'DIGITAL SCORE REPORT':'PAPER PRACTICE LOG'}</div><section class="resultHero"><div><h2>${esc(title)}</h2><p>${attempt.expired?'Time expired and the attempt was submitted automatically.':'Exam submitted successfully.'}<br>${digital?'Correct answers and explanations are shown below.':'Your paper answers and notes were preserved. No grade is shown because this PDF has no independently verified answer key.'}</p></div><div>${digital?`<div class="scoreNumber">${correct}/${qs.length}</div><div class="muted" style="text-align:right;font-size:12px">${Math.round(100*correct/Math.max(1,qs.length))}% score</div>`:'<div class="scoreNumber" style="font-size:28px">Ungraded</div>'}</div></section>
+ <div class="statusRow"><span class="statusStat"><b>${answered}</b> answered</span>${digital?`<span class="statusStat"><b>${correct}</b> correct</span><span class="statusStat"><b>${incorrect}</b> incorrect</span>`:''}<span class="statusStat"><b>${(digital?qs.length:attempt.paperCount)-answered}</b> unanswered</span><span class="statusStat">${attempt.duration==null?'Untimed':fmt(attempt.duration)} allotted</span></div>
+ <div class="tabrow"><button type="button" class="button outline" id="backCourse">← ${esc(c.name)}</button><button type="button" class="button outline" id="retake">Retake this exam</button><button type="button" class="button outline" id="copyReport">⧉ Copy report</button></div><div id="resultsBody"></div>`;
+ bindNav();$('#backCourse').onclick=()=>openCourse(attempt.course);$('#retake').onclick=()=>{const id=attempt.id;attempt=null;localStorage.removeItem(attemptKey(id));timerId=id;timerMode='new';openTimerDialog()};$('#copyReport').onclick=async()=>{const ok=await copyText(digital?`${title}\nCorrect: ${correct}/${qs.length}\n${qs.map((q,i)=>`${i+1}. ${q.question}\nYour answer: ${attempt.answers[q.id]==null?'Unanswered':q.choices[attempt.answers[q.id]]}\nCorrect: ${q.choices[q.answer]}\n${q.explanation}`).join('\n\n')}`:paperAnswers());$('#copyReport').textContent=ok?'✓ Copied report':'Copy unavailable'};
+ if(digital)renderReview(qs);else renderPaperResult();
 }
-function enterExam() {
-  view='exam'; renderExam(); tickTimer(); timerInterval=setInterval(tickTimer,500);
+function renderReview(qs){let shown=qs.filter(q=>filter==='all'||(filter==='correct'&&attempt.answers[q.id]===q.answer)||(filter==='incorrect'&&attempt.answers[q.id]!=null&&attempt.answers[q.id]!==q.answer)||(filter==='unanswered'&&attempt.answers[q.id]==null));$('#resultsBody').innerHTML=`<div class="sectionHead"><h2>Review your answers</h2><span class="sectionCount">${shown.length} QUESTIONS</span></div><div class="tabrow">${['all','correct','incorrect','unanswered'].map(f=>`<button type="button" class="tab ${filter===f?'on':''}" data-result-filter="${f}">${f[0].toUpperCase()+f.slice(1)}</button>`).join('')}</div>${shown.map(q=>{const a=attempt.answers[q.id],ok=a===q.answer;return `<article class="reviewCard"><div class="itemTop"><span class="itemType">${esc(q.number)} · ${esc(q.paper)}</span><span class="${ok?'reviewCorrect':'reviewWrong'}">${a==null?'○ Unanswered':ok?'✓ Correct':'✕ Incorrect'}</span></div><h3>${esc(q.question)}</h3><div class="reviewChoices"><span class="reviewChoice ${a==null?'':'wrong'}">Your answer: ${esc(a==null?'Not answered':q.choices[a])}</span><span class="reviewChoice correct">Correct: ${esc(q.choices[q.answer])}</span></div><p><b>Why:</b> ${esc(q.explanation)}</p></article>`}).join('')||'<div class="empty">No questions in this filter.</div>'}`;document.querySelectorAll('[data-result-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.resultFilter;renderReview(qs)})}
+function renderPaperResult(){const p=getP(attempt.id.split(':')[1]),src=encodeURI(p.rel);$('#resultsBody').innerHTML=`<div class="notice"><strong>Ungraded:</strong> This is an original scan, with no trusted digital answer key for every question. The website records your choices but will not claim they are correct or incorrect.</div><div class="paperGrid"><div class="paperCard"><h3>Submitted answer sheet</h3><div style="font-size:12px;line-height:1.7;display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${Array.from({length:attempt.paperCount},(_,i)=>`<span class="pill">Q${i+1}: ${esc(attempt.answers[String(i+1)]||'—')}</span>`).join('')}</div><h3 style="margin-top:22px">Working notes</h3><p style="white-space:pre-wrap">${esc(attempt.notes||'No notes saved.')}</p></div><div class="paperCard"><h3>Original exam PDF</h3><p>Use the scan and any provided solutions for manual revision. Handwritten marks were not used to generate grades.</p><a class="button primary" href="${esc(src)}" target="_blank" rel="noopener">View original paper ↗</a><div style="margin-top:16px"><button type="button" class="button outline" id="downloadAnswerSheet">Export answer sheet (.txt)</button></div></div></div>`;
+ $('#downloadAnswerSheet').onclick=()=>{const content=paperAnswers();const blob=new Blob([content],{type:'text/plain;charset=utf-8'});const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='Normal_One_'+p.id+'_answers.txt';document.body.append(a);a.click();a.remove();URL.revokeObjectURL(u)};
 }
-function tickTimer() {
-  if(!attempt || view!=='exam') return;
-  const left=attempt.deadline == null ? null : attempt.deadline-Date.now();
-  const clock=$('#clock'); if(clock) clock.textContent=left==null?'UNTIMED':fmtTime(left);
-  $('#timerBox')?.classList.toggle('urgent',left!=null && left<15*60*1000);
-  if(left!=null && left<=0) submit(true);
-}
-
-function timerPref(exam) {
-  try { const val=JSON.parse(localStorage.getItem(TIMER_KEY+exam)); if(val && (val.durationMs===null || Number.isFinite(val.durationMs))) return val.durationMs; } catch {}
-  return DEFAULT_DURATION;
-}
-function openTimerSettings(exam,mode) {
-  timerContext={exam,mode};
-  const adjusting=mode==='adjust';
-  const defaultMs=adjusting ? (attempt.deadline==null?null:Math.max(1000,attempt.deadline-Date.now())) : timerPref(exam);
-  const seconds=defaultMs==null?DEFAULT_DURATION/1000:Math.ceil(defaultMs/1000);
-  $('#timerTitle').textContent=adjusting?'Change remaining time':'Choose your exam timer';
-  $('#timerIntro').textContent=adjusting?'Set a new time remaining for this attempt. Your answers and progress will not change.':'Choose a duration before starting. The default is 3 hours, but you can use any hours, minutes and seconds, or study without a timer.';
-  $('#timerHours').value=Math.floor(seconds/3600);
-  $('#timerMinutes').value=Math.floor(seconds%3600/60);
-  $('#timerSeconds').value=seconds%60;
-  $('#timerUnlimited').checked=defaultMs==null;
-  $('#timerError').textContent='';
-  $('#timerConfirm').textContent=adjusting?'Save remaining time':'Start exam →';
-  toggleTimerFields();
-  $('#timerOverlay').classList.remove('hide');
-}
-function toggleTimerFields() {
-  const off=$('#timerUnlimited').checked;
-  document.querySelectorAll('.time-field input').forEach(el=>el.disabled=off);
-  $('#timeInputs').classList.toggle('muted-time',off);
-}
-function closeTimerSettings() { $('#timerOverlay').classList.add('hide'); timerContext=null; }
-function saveTimerSettings() {
-  if(!timerContext) return;
-  const unlimited=$('#timerUnlimited').checked;
-  const raw=[$('#timerHours').value,$('#timerMinutes').value,$('#timerSeconds').value];
-  const vals=raw.map(Number);
-  if(!unlimited && (raw.some(v=>v==='') || vals.some(x=>!Number.isInteger(x)) || vals[0]<0 || vals[0]>9999 || vals[1]<0 || vals[1]>59 || vals[2]<0 || vals[2]>59 || vals.every(x=>x===0))) {
-    $('#timerError').textContent='Enter a duration of at least 1 second (0–9999 hours, 0–59 minutes, 0–59 seconds), or select No time limit.';
-    return;
-  }
-  const ms=unlimited?null:((vals[0]*3600)+(vals[1]*60)+vals[2])*1000;
-  const {exam,mode}=timerContext;
-  localStorage.setItem(TIMER_KEY+exam,JSON.stringify({durationMs:ms}));
-  closeTimerSettings();
-  if(mode==='adjust') {
-    if(!attempt || view!=='exam') return;
-    attempt.deadline=ms==null?null:Date.now()+ms;
-    attempt.durationMs=ms;
-    store(); renderExam(); tickTimer();
-  } else createAttempt(exam,ms);
-}
-
-function getPageInfo() {
-  const questions=attempt.order.map(id=>Q.find(q=>q.id===id)).filter(Boolean);
-  const size=Math.min(questions.length,Math.max(1,Number(attempt.pageSize)||1));
-  const page=Math.floor(atIndex/size);
-  const first=page*size, last=Math.min(first+size,questions.length);
-  return {questions,size,page,first,last,totalPages:Math.ceil(questions.length/size)};
-}
-function pagerHTML(p,kind) {
-  return `<div class="page-nav"><span>Showing <strong>${p.first+1}–${p.last}</strong> of ${p.questions.length} · Page ${p.page+1} / ${p.totalPages}</span><div><button class="btn secondary" data-prev-page ${p.page===0?'disabled':''}>← Previous page</button><button class="btn primary" data-next-page>${p.page===p.totalPages-1?'Review & submit →':'Next page →'}</button></div></div>`;
-}
-function updateCounters() {
-  if(!attempt || view!=='exam') return;
-  const questions=attempt.order.map(id=>Q.find(q=>q.id===id)).filter(Boolean), answered=questions.filter(q=>getMarked(q)!==null).length;
-  if($('#answeredCounter')) $('#answeredCounter').textContent=`${answered} / ${questions.length} answered`;
-  if($('#progressBar')) $('#progressBar').style.width=`${100*answered/questions.length}%`;
-  document.querySelectorAll('[data-nav]').forEach(button=>{const q=questions[+button.dataset.nav];button.classList.toggle('answered',getMarked(q)!==null);});
-}
-
-function buildQuestion(q,i) {
-  const chosen=getMarked(q),perm=attempt.perms[q.id]||[0,1,2,3];
-  const card=document.createElement('article'); card.className='question-card'; card.id='question-'+i;
-  card.innerHTML=`<div class="q-meta"><div class="question-index">QUESTION ${String(i+1).padStart(2,'0')} / ${attempt.order.length}</div><div class="q-meta-right"><span class="topic-label">${esc(q.group)}</span><button class="btn outline copy-button" type="button" aria-label="Copy question ${i+1} and choices">⧉ Copy question</button></div></div><div class="question-text"></div><div class="option-set"></div><div class="q-bottom"><button class="btn outline clear-button" type="button">Clear choice</button><span class="tip mini-tip">Choose one answer (A–D)</span></div>`;
-  setMath(card.querySelector('.question-text'),q.question);
-  const choices=card.querySelector('.option-set');
-  perm.forEach((originalIndex,screenIndex)=>{
-    const bt=document.createElement('button');bt.className='option'+(chosen===originalIndex?' selected':'');bt.type='button';bt.dataset.choice=originalIndex;
-    bt.setAttribute('aria-pressed',chosen===originalIndex?'true':'false');
-    const letter=document.createElement('span');letter.className='letter';letter.textContent='ABCD'[screenIndex];
-    const body=document.createElement('span');setMath(body,q.choices[originalIndex]);bt.append(letter,body);
-    bt.addEventListener('click',()=>{attempt.answers[q.id]=originalIndex;store();refreshChoice(choices,originalIndex);updateCounters();});
-    choices.append(bt);
-  });
-  card.querySelector('.clear-button').onclick=()=>{delete attempt.answers[q.id];store();refreshChoice(choices,null);updateCounters();};
-  card.querySelector('.copy-button').onclick=e=>copyQuestion(q,i,e.currentTarget);
-  return card;
-}
-function refreshChoice(choices,value) {
-  choices.querySelectorAll('[data-choice]').forEach(bt=>{const selected=value!==null && Number(bt.dataset.choice)===value;bt.classList.toggle('selected',selected);bt.setAttribute('aria-pressed',String(selected));});
-}
-async function writeClipboard(value) {
-  try { if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(value);return true; } } catch {}
-  // Works on many local-file and older browser environments without Clipboard API.
-  const field=document.createElement('textarea');field.value=value;field.style.cssText='position:fixed;left:-10000px;top:0;opacity:0;';document.body.append(field);field.select();
-  let ok=false;try{ok=document.execCommand('copy');}catch{}field.remove();return ok;
-}
-function questionCopyText(q,i) {
-  const perm=attempt.perms[q.id]||[0,1,2,3];
-  return `Question ${i+1} — ${q.group}\n${q.question}\n\n${perm.map((originalIndex,screenIndex)=>`${'ABCD'[screenIndex]}. ${q.choices[originalIndex]}`).join('\n')}`;
-}
-async function copyQuestion(q,i,button) {
-  const ok=await writeClipboard(questionCopyText(q,i));
-  const original=button.textContent;button.textContent=ok?'✓ Copied!':'Copy not available';button.classList.toggle('copy-done',ok);
-  setTimeout(()=>{if(button.isConnected){button.textContent=original;button.classList.remove('copy-done');}},1800);
-}
-
-function renderExam() {
-  if(!attempt) return;
-  view='exam';
-  const e=EXAMS.find(x=>x.id===currentExam),p=getPageInfo();
-  if(!p.questions.length){home();return;}
-  const answered=p.questions.filter(q=>getMarked(q)!==null).length;
-  root.innerHTML=`
-    <div class="exam-banner"><div class="crumb"><button id="backHome">← Dashboard</button> / ${esc(e.name)}</div><div class="timer-controls"><button id="editTimer" class="btn outline edit-timer" title="Change the remaining time">⚙ Change timer</button><div class="timer" id="timerBox"><div><span class="timer-label">${attempt.deadline==null?'PRACTICE MODE':'TIME LEFT'}</span><span id="clock">${attempt.deadline==null?'UNTIMED':fmtTime(attempt.deadline-Date.now())}</span></div><span>◷</span></div></div></div>
-    <div class="exam-head"><div><div class="eyebrow">${e.partId==='D'?'PART 01 / DIFFERENTIAL EQUATIONS':e.partId==='S'?'PART 02 / SEVERAL VARIABLES':'FULL EXAM / DIFFERENTIAL + SEVERAL'}</div><h1>${esc(e.name)}</h1><p>Choose your answers, copy a question, or change your page layout. Your score stays hidden until submission.</p></div><div class="small-tag" id="answeredCounter">${answered} / ${p.questions.length} answered</div></div>
-    <div class="progress-outer"><div class="progress-inner" id="progressBar" style="width:${100*answered/p.questions.length}%"></div></div>
-    <div class="question-toolbar"><div class="page-size-group"><label for="perPage">Questions per page</label><input id="perPage" type="number" min="1" max="${p.questions.length}" step="1" value="${p.size}" inputmode="numeric" aria-label="Questions per page"><button class="btn outline" id="showAll" type="button">Show all</button></div><span class="toolbar-note">Choose any number from 1 to ${p.questions.length}.</span></div>
-    <div class="exam-layout"><div class="questions-area">${pagerHTML(p,'top')}<div id="questionStack" class="question-stack"></div>${pagerHTML(p,'bottom')}</div><aside class="palette"><h3>Question navigator</h3><p>Jump to any question or page</p><div class="palette-grid">${p.questions.map((q,i)=>`<button data-nav="${i}" title="Question ${i+1}" class="palette-num ${getMarked(q)!==null?'answered':''} ${i>=p.first&&i<p.last?'in-page':''} ${i===atIndex?'active':''}">${i+1}</button>`).join('')}</div><div class="legend"><span><b class="l-green"></b> Answered</span><span><b></b> Empty</span><span><b class="l-violet"></b> Current page</span></div><button id="submitExam" class="btn primary submit-btn">Submit exam →</button><p class="tip">Selections are saved locally. Countdown continues if you leave the tab. A no-limit practice session stays open until you submit.</p></aside></div>`;
-  const stack=$('#questionStack');for(let i=p.first;i<p.last;i++) stack.append(buildQuestion(p.questions[i],i));
-  $('#backHome').onclick=()=>showDialog('Leave the exam?','Your answers are saved. If a timer is active, it continues running while you are away.',home,'Leave exam');
-  $('#editTimer').onclick=()=>openTimerSettings(currentExam,'adjust');
-  $('#submitExam').onclick=askSubmit;
-  $('#perPage').onchange=e=>{const raw=Number(e.currentTarget.value); if(!Number.isFinite(raw)){e.currentTarget.value=p.size;return;} const size=Math.max(1,Math.min(p.questions.length,Math.floor(raw)));attempt.pageSize=size;atIndex=Math.floor(atIndex/size)*size;localStorage.setItem(PAGE_KEY,String(size));store();renderExam();};
-  $('#showAll').onclick=()=>{attempt.pageSize=p.questions.length;atIndex=0;localStorage.setItem(PAGE_KEY,String(p.questions.length));store();renderExam();};
-  attach('[data-prev-page]',()=>{if(p.page>0){atIndex=(p.page-1)*p.size;renderExam();window.scrollTo({top:0,behavior:'instant'});}});
-  attach('[data-next-page]',()=>{if(p.page<p.totalPages-1){atIndex=(p.page+1)*p.size;renderExam();window.scrollTo({top:0,behavior:'instant'});}else askSubmit();});
-  attach('[data-nav]',e=>{atIndex=Number(e.currentTarget.dataset.nav);renderExam();const node=document.getElementById('question-'+atIndex);node?.scrollIntoView({behavior:'smooth',block:'center'});});
-  math();tickTimer();
-}
-
-function showDialog(title,txt,yes,label) {
-  $('#dialogTitle').textContent=title;$('#dialogText').textContent=txt;$('#acceptDialog').textContent=label||'Submit exam';
-  $('#confirmOverlay').classList.remove('hide');
-  $('#cancelDialog').onclick=()=>$('#confirmOverlay').classList.add('hide');
-  $('#acceptDialog').onclick=()=>{$('#confirmOverlay').classList.add('hide');yes();};
-}
-function askSubmit() {
-  const all=attempt.order.length,got=Object.keys(attempt.answers).length,missing=all-got;
-  showDialog('Submit your exam?',missing?`You answered ${got} of ${all} questions. ${missing} are unanswered and will be marked incorrect. Submission ends this attempt.`:`All ${all} questions are answered. Your score and explanations will now become visible.`,()=>submit(false),'Submit & reveal score');
-}
-function submit(auto) {
-  if(!attempt || attempt.submitted) return;
-  attempt.submitted={at:Date.now(),auto:!!auto};store();clearInterval(timerInterval);renderResult();
-}
-function renderResult() {
-  if(!attempt) return;view='results';clearInterval(timerInterval);
-  const qs=attempt.order.map(id=>Q.find(q=>q.id===id)).filter(Boolean),total=qs.length;
-  const correct=qs.filter(q=>getMarked(q)===q.answer).length,blank=qs.filter(q=>getMarked(q)===null).length,wrong=total-correct-blank,pct=Math.round(correct/total*100);
-  const e=EXAMS.find(x=>x.id===attempt.exam),elapsed=Math.max(0,attempt.submitted.at-attempt.createdAt);
-  root.innerHTML=`<div class="exam-banner"><div class="crumb"><button id="backHome">← Dashboard</button> / Exam results</div><span class="small-tag">Completed in ${fmtTime(elapsed)}</span></div><div class="eyebrow">YOUR ${e.partId==='D'?'DIFFERENTIAL':e.partId==='S'?'SEVERAL':'FULL-PAPER'} EXAM REPORT</div><div class="score-hero"><div class="score-ring" style="--p:${pct}%"><div class="score-number">${pct}%<small>FINAL SCORE</small></div></div><div class="result-info"><h1>${esc(e.name)}</h1><p>${attempt.submitted.auto?'Time expired — the exam was submitted automatically.':'You submitted your exam.'} The grading key is separate from handwritten answer markings in the original files.</p><div class="stat-row"><div class="stat good"><b>${correct}</b>Correct</div><div class="stat bad"><b>${wrong}</b>Wrong</div><div class="stat"><b>${blank}</b>Unanswered</div><div class="stat"><b>${total}</b>Total</div></div></div></div><div class="result-actions"><button class="btn secondary" id="backDash">← Dashboard</button><button class="btn primary" id="tryAgain">Start fresh attempt ↻</button></div><div class="section-title"><h2>Answer review</h2><span>Every answer includes its reasoning</span></div><div class="filterrow">${[['all','All'],['correct','Correct'],['wrong','Wrong'],['empty','Unanswered']].map(([v,label])=>`<button class="filter ${reviewFilter===v?'active':''}" data-filter="${v}">${label}</button>`).join('')}</div><div id="reviewGrid" class="review-grid"></div>`;
-  $('#backHome').onclick=$('#backDash').onclick=home;
-  $('#tryAgain').onclick=()=>showDialog('Start a new attempt?','Your previous result for this paper will be replaced, and you can set a new timer.',()=>openTimerSettings(currentExam,'new'),'Choose timer');
-  attach('[data-filter]',ev=>{reviewFilter=ev.currentTarget.dataset.filter;renderResult();});
-  const holder=$('#reviewGrid');
-  qs.forEach((q,i)=>{
-    const ans=getMarked(q),status=ans===null?'empty':ans===q.answer?'correct':'wrong';if(reviewFilter!=='all'&&status!==reviewFilter)return;
-    const card=document.createElement('article');card.className='review';
-    const top=document.createElement('div');top.className='review-top';top.innerHTML=`<span class="question-index">QUESTION ${String(i+1).padStart(2,'0')}</span><span class="status ${status}">${status==='correct'?'✓ CORRECT':status==='wrong'?'✕ WRONG':'– UNANSWERED'}</span>`;
-    const stem=document.createElement('div');stem.className='review-q';setMath(stem,q.question);
-    const copy=document.createElement('button');copy.className='btn outline copy-button review-copy';copy.textContent='⧉ Copy question';copy.onclick=()=>copyQuestion(q,i,copy);
-    const options=document.createElement('div');options.className='review-choices';const perm=attempt.perms[q.id]||[0,1,2,3];
-    perm.forEach((index,oi)=>{const d=document.createElement('div');d.className='review-choice'+(index===q.answer?' right':'')+(index===ans&&ans!==q.answer?' wrong':'');const l=document.createElement('b');l.textContent='ABCD'[oi]+'.';const t=document.createElement('span');setMath(t,q.choices[index]);const mark=document.createElement('span');mark.style.marginLeft='auto';mark.textContent=index===q.answer?'✓':index===ans?'✕':'';d.append(l,t,mark);options.append(d);});
-    const why=document.createElement('div');why.className='review-explanation';const label=document.createElement('b');label.textContent='WHY THIS IS CORRECT  ';const desc=document.createElement('span');setMath(desc,q.explanation);why.append(label,desc);
-    card.append(top,copy,stem,options,why);holder.append(card);
-  });
-  if(!holder.children.length) holder.innerHTML='<p style="color:var(--muted)">No questions in this filter.</p>';
-  math();
-}
-
-$('#timerUnlimited').onchange=toggleTimerFields;
-$('#timerCancel').onclick=closeTimerSettings;
-$('#timerConfirm').onclick=saveTimerSettings;
-$('#timerOverlay').addEventListener('click',e=>{if(e.target===$('#timerOverlay')) closeTimerSettings();});
-window.addEventListener('beforeunload',store);
-$('#brand').onclick=e=>{e.preventDefault();if(view==='exam')showDialog('Leave the exam?','Your answers are saved. An active timer will continue running.',home,'Leave exam');else home();};
-function init() {
-  applyTheme(document.documentElement.dataset.theme);
-  $('#themeToggle').addEventListener('click',toggleTheme);
-  EXAMS.forEach(ex=>{const x=read(ex.id);if(isExpired(x)){x.submitted={at:x.deadline,auto:true};localStorage.setItem(ATTEMPT_KEY+ex.id,JSON.stringify(x));}});
-  home();
-}
-init();
+window.addEventListener('beforeunload',()=>{if(attempt&&!attempt.submittedAt)save()});
+home();
 })();
