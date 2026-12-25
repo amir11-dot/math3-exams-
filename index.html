@@ -8,4 +8,19 @@
 <div class="noise"></div><header class="topbar"><a href="#" class="brand" id="brand"><span class="brand-icon">N<span class="brand-dot">.</span></span><span>Normal One <small>EXAM STUDIO / MATH 03</small></span></a><div class="topright"><span class="top-chip"><span class="live-dot"></span> OFFLINE READY</span><span class="top-chip subtle">ENGLISH</span></div></header>
 <main id="screen" class="wrap"></main><footer class="footer"><span>Normal One • Mathematics III</span><span>Made for focused practice. Based on independently checked answers.</span></footer>
 <div class="overlay hide" id="confirmOverlay"><div class="dialog"><div class="dialog-symbol">!</div><h3 id="dialogTitle">Submit your exam?</h3><p id="dialogText"></p><div class="dialog-actions"><button class="btn secondary" id="cancelDialog">Keep solving</button><button class="btn primary" id="acceptDialog">Submit exam</button></div></div></div>
+<div class="overlay hide" id="timerOverlay" role="dialog" aria-modal="true" aria-labelledby="timerTitle">
+  <div class="dialog timer-dialog">
+    <div class="dialog-symbol">◷</div>
+    <h3 id="timerTitle">Choose your exam timer</h3>
+    <p id="timerIntro">Choose the countdown or an unlimited study session.</p>
+    <div class="time-inputs" id="timeInputs">
+      <label class="time-field">Hours<input id="timerHours" type="number" inputmode="numeric" min="0" max="9999" step="1" value="3"></label>
+      <label class="time-field">Minutes<input id="timerMinutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="0"></label>
+      <label class="time-field">Seconds<input id="timerSeconds" type="number" inputmode="numeric" min="0" max="59" step="1" value="0"></label>
+    </div>
+    <label class="untimed-choice"><input type="checkbox" id="timerUnlimited"> No time limit (untimed practice)</label>
+    <div id="timerError" class="form-error" role="alert"></div>
+    <div class="dialog-actions"><button class="btn secondary" id="timerCancel">Cancel</button><button class="btn primary" id="timerConfirm">Start exam →</button></div>
+  </div>
+</div>
 </body></html>
