@@ -14,17 +14,21 @@ const BASE_EXAMS = [
 ];
 const PARTS = [
   {id:'D',number:'01',label:'Differential Equations',short:'Differential',part:'Differential Equations & Laplace',summary:'ODEs, solution methods, Laplace transforms and applications.',icon:'∂',theme:'lime'},
-  {id:'S',number:'02',label:'Several Variables',short:'Several',part:'Several Variables',summary:'Multivariable calculus, integrals and vector calculus.',icon:'∭',theme:'purple'}
+  {id:'S',number:'02',label:'Several Variables',short:'Several',part:'Several Variables',summary:'Multivariable calculus, integrals and vector calculus.',icon:'∭',theme:'purple'},
+  {id:'F',number:'03',label:'Full Exams',short:'Full',part:null,summary:'Complete original papers with both Differential and Several questions.',icon:'Σ',theme:'blue'}
 ];
-// Each part is a separate graded exam with an independent timer, attempt and score.
+// Full papers retain their original IDs so previously saved combined attempts are preserved.
+// The two focused parts retain their own independent attempts and grading.
 const EXAMS = BASE_EXAMS.flatMap(paper => PARTS.map(part => ({...paper,
-  id:paper.id+'-'+part.id,paperId:paper.id,partId:part.id,part:part.part,
-  name:paper.name+' · '+part.short,desc:paper.desc
-}))).concat(BASE_EXAMS.map(paper=>({...paper,legacy:true})));
+  id:part.id==='F' ? paper.id : paper.id+'-'+part.id,
+  paperId:paper.id,partId:part.id,part:part.part,
+  name:paper.name+' · '+(part.id==='F'?'Full Exam':part.short),desc:paper.desc
+})));
 const DEFAULT_DURATION = 3 * 60 * 60 * 1000;
 const ATTEMPT_KEY = 'normalone_exam_v2_'; // Preserve earlier attempts.
 const TIMER_KEY = 'normalone_timer_pref_';
 const PAGE_KEY = 'normalone_question_page_size';
+const THEME_KEY = 'normalone_color_theme';
 let currentExam = null;
 let attempt = null;
 let atIndex = 0;
@@ -49,26 +53,43 @@ function isExpired(saved) { return saved && !saved.submitted && saved.deadline !
 function isActive(saved) { return saved && !saved.submitted && (saved.deadline == null || saved.deadline > Date.now()); }
 function durationLabel(ms) { return ms == null ? 'No time limit' : fmtTime(ms); }
 function initialPageSize(total) { let size=Number(localStorage.getItem(PAGE_KEY) || 1); return Number.isFinite(size) ? Math.max(1, Math.min(Math.floor(size),total)) : 1; }
+function applyTheme(mode) {
+  const theme=mode==='dark'?'dark':'light';
+  document.documentElement.dataset.theme=theme;
+  const button=$('#themeToggle');
+  if(button){
+    button.setAttribute('aria-label',`Switch to ${theme==='light'?'dark':'light'} mode`);
+    button.setAttribute('aria-pressed',String(theme==='dark'));
+    const icon=button.querySelector('.theme-icon');
+    const label=button.querySelector('.theme-label');
+    if(icon) icon.textContent=theme==='light'?'☾':'☀';
+    if(label) label.textContent=theme==='light'?'Dark mode':'Light mode';
+  }
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta) meta.content=theme==='light'?'#ffffff':'#090f1e';
+}
+function toggleTheme(){
+  const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
+  try{localStorage.setItem(THEME_KEY,next);}catch{}
+  applyTheme(next);
+}
 
 function home() {
   view='home'; clearInterval(timerInterval); currentExam=null; attempt=null;
   const part=PARTS.find(p=>p.id===selectedPart)||PARTS[0];
-  const papers=EXAMS.filter(ex=>!ex.legacy&&ex.partId===part.id);
-  const byPart=Object.fromEntries(PARTS.map(p=>[p.id,Q.filter(q=>q.part===p.part).length]));
-  const oldPapers=EXAMS.filter(e=>e.legacy && read(e.id));
+  const papers=EXAMS.filter(ex=>ex.partId===part.id);
+  const byPart=Object.fromEntries(PARTS.map(p=>[p.id,p.id==='F'?Q.length:Q.filter(q=>q.part===p.part).length]));
   root.innerHTML=`
   <div class="eyebrow">NORMAL ONE / MATHEMATICS III</div>
-  <section class="hero"><div><h1>Two parts. <em>One goal.</em></h1><p>Choose your Math 3 section, then select the original exam paper. Each part has its own customizable timer, answer progress, submission and results.</p></div><div class="hero-mark">∂ ∭</div></section>
-  <div class="section-title"><h2>Choose a part</h2><span>Questions are organized by subject</span></div>
-  <div class="part-switch" role="group" aria-label="Choose Math 3 part">${PARTS.map(p=>`<button type="button" class="part-card ${p.theme} ${p.id===selectedPart?'chosen':''}" data-part="${p.id}" aria-pressed="${p.id===selectedPart}"><span class="part-num">PART ${p.number}</span><span class="part-main"><b class="part-icon">${p.icon}</b><strong>${esc(p.label)}</strong></span><span class="part-details">${esc(p.summary)}</span><span class="part-footer"><span>${byPart[p.id]} questions across ${BASE_EXAMS.length} papers</span><span>${p.id===selectedPart?'✓ Selected':'Select part →'}</span></span></button>`).join('')}</div>
-  <div class="section-title"><div><div class="eyebrow part-selected-label">PART ${part.number}</div><h2>${esc(part.label)} · Exam papers</h2></div><span>${byPart[part.id]} questions total · ${papers.length} papers</span></div>
-  <div class="exam-grid">${papers.map(ex=>{const n=examQ(ex.id).length,saved=read(ex.id);return `<article class="exam-card ${ex.theme==='purple'?'purple':''}"><div class="exam-upper"><div class="exam-symbol">${ex.symbol}</div><div class="pill ${ex.theme==='purple'?'purple':''}">${esc(ex.tag)}</div></div><h3>${esc(ex.name.replace(' · '+part.short,''))}</h3><p class="exam-desc">${esc(ex.desc)}</p><div class="card-bottom"><div class="metrics"><span><b>${n}</b> ${esc(part.short)} questions</span><span><b>Custom</b> timer</span></div><button class="btn primary" data-start="${ex.id}">${saved?.submitted?'View results →':isActive(saved)?'Resume →':'Set up exam →'}</button></div></article>`}).join('')}</div>
-  <div class="info-grid"><div class="info-card"><h3>Independent exam sessions</h3><p>Differential and Several have separate attempts and scores. Select any duration or untimed practice, control questions per page, copy a question, and see explanations after submitting.</p></div><div class="info-card"><h3>Source-backed question bank</h3><p>${Q.length} questions in total: ${byPart.D} in Differential Equations & Laplace, ${byPart.S} in Several Variables. Alternate versions of the same 2026 Electrical paper have been consolidated.</p></div></div>
-  ${oldPapers.length?`<details class="archive info-card"><summary>Previously saved full-paper attempts (${oldPapers.length})</summary><p class="notice">Older combined-paper progress is preserved separately and won't affect either new part.</p><div class="legacy-links">${oldPapers.map(ex=>`<button class="btn outline" data-legacy="${ex.id}">${esc(ex.name)} — ${read(ex.id).submitted?'View results':'Resume'}</button>`).join('')}</div></details>`:''}
+  <section class="hero"><div><h1>Practice each part. <em>Master the full exam.</em></h1><p>Study Differential or Several Variables separately, or choose Full Exams to take the complete original paper with both subjects. Each exam has its own timer, saved answers and score.</p></div><div class="hero-mark">∂ ∭</div></section>
+  <div class="section-title"><h2>Choose your exam section</h2><span>Two focused parts + complete exam papers</span></div>
+  <div class="part-switch" role="group" aria-label="Choose Math 3 exam section">${PARTS.map(p=>`<button type="button" class="part-card ${p.theme} ${p.id===selectedPart?'chosen':''}" data-part="${p.id}" aria-pressed="${p.id===selectedPart}"><span class="part-num">${p.id==='F'?'FULL PAPER / BOTH PARTS':'PART '+p.number}</span><span class="part-main"><b class="part-icon">${p.icon}</b><strong>${esc(p.label)}</strong></span><span class="part-details">${esc(p.summary)}</span><span class="part-footer"><span>${byPart[p.id]} questions across ${BASE_EXAMS.length} papers</span><span>${p.id===selectedPart?'✓ Selected':'Select →'}</span></span></button>`).join('')}</div>
+  <div class="section-title"><div><div class="eyebrow part-selected-label">${part.id==='F'?'COMPLETE PAPERS':'PART '+part.number}</div><h2>${esc(part.label)} · ${part.id==='F'?'Original exam papers':'Exam papers'}</h2></div><span>${byPart[part.id]} questions total · ${papers.length} papers</span></div>
+  <div class="exam-grid">${papers.map(ex=>{const n=examQ(ex.id).length,saved=read(ex.id);return `<article class="exam-card ${ex.theme==='purple'?'purple':''}"><div class="exam-upper"><div class="exam-symbol">${ex.symbol}</div><div class="pill ${ex.theme==='purple'?'purple':''}">${esc(ex.tag)}</div></div><h3>${esc(ex.name.replace(' · '+(part.id==='F'?'Full Exam':part.short),''))}</h3><p class="exam-desc">${esc(ex.desc)}</p><div class="card-bottom"><div class="metrics"><span><b>${n}</b> ${part.id==='F'?'total questions':esc(part.short)+' questions'}</span><span><b>Custom</b> timer</span></div><button class="btn primary" data-start="${ex.id}">${saved?.submitted?'View results →':isActive(saved)?'Resume →':'Set up exam →'}</button></div></article>`}).join('')}</div>
+  <div class="info-grid"><div class="info-card"><h3>Flexible exam practice</h3><p>Choose either subject on its own or take a full paper containing both. Set a custom timer or no time limit, select questions per page, copy questions, and review your score after submitting.</p></div><div class="info-card"><h3>One verified question bank</h3><p>${Q.length} unique questions across the original papers: ${byPart.D} Differential questions and ${byPart.S} Several Variables questions. Full Exams reuse those questions without duplicating them in the bank.</p></div></div>
   <details class="archive info-card"><summary>Open original source PDFs (${FILES.length} files)</summary><ul>${FILES.map(f=>`<li><a href="${encodeURI(f.path)}" target="_blank" rel="noopener">↗ ${esc(f.name)}</a></li>`).join('')}</ul><p class="notice">Handwritten answer marks in the PDFs are not used as the grading key.</p></details>`;
   attach('[data-part]',e=>{selectedPart=e.currentTarget.dataset.part;home();});
-  attach('[data-start]', e=>{const id=e.currentTarget.dataset.start, saved=read(id); if(saved?.submitted){attempt=saved;currentExam=id;selectedPart=EXAMS.find(ex=>ex.id===id)?.partId||selectedPart;renderResult();} else if(isActive(saved)) resume(id,saved); else openTimerSettings(id,'new');});
-  attach('[data-legacy]',e=>{const id=e.currentTarget.dataset.legacy,saved=read(id);if(!saved)return;if(saved.submitted){attempt=saved;currentExam=id;renderResult();}else resume(id,saved);});
+  attach('[data-start]',e=>{const id=e.currentTarget.dataset.start,saved=read(id);if(saved?.submitted){attempt=saved;currentExam=id;selectedPart=EXAMS.find(ex=>ex.id===id)?.partId||selectedPart;renderResult();}else if(isActive(saved))resume(id,saved);else openTimerSettings(id,'new');});
 }
 
 // New attempts start with a configurable timer, and existing attempts retain their deadline.
@@ -205,7 +226,7 @@ function renderExam() {
   const answered=p.questions.filter(q=>getMarked(q)!==null).length;
   root.innerHTML=`
     <div class="exam-banner"><div class="crumb"><button id="backHome">← Dashboard</button> / ${esc(e.name)}</div><div class="timer-controls"><button id="editTimer" class="btn outline edit-timer" title="Change the remaining time">⚙ Change timer</button><div class="timer" id="timerBox"><div><span class="timer-label">${attempt.deadline==null?'PRACTICE MODE':'TIME LEFT'}</span><span id="clock">${attempt.deadline==null?'UNTIMED':fmtTime(attempt.deadline-Date.now())}</span></div><span>◷</span></div></div></div>
-    <div class="exam-head"><div><div class="eyebrow">${e.partId==='D'?'PART 01 / DIFFERENTIAL EQUATIONS':e.partId==='S'?'PART 02 / SEVERAL VARIABLES':'FULL PAPER / ARCHIVED ATTEMPT'}</div><h1>${esc(e.name)}</h1><p>Choose your answers, copy a question, or change your page layout. Your score stays hidden until submission.</p></div><div class="small-tag" id="answeredCounter">${answered} / ${p.questions.length} answered</div></div>
+    <div class="exam-head"><div><div class="eyebrow">${e.partId==='D'?'PART 01 / DIFFERENTIAL EQUATIONS':e.partId==='S'?'PART 02 / SEVERAL VARIABLES':'FULL EXAM / DIFFERENTIAL + SEVERAL'}</div><h1>${esc(e.name)}</h1><p>Choose your answers, copy a question, or change your page layout. Your score stays hidden until submission.</p></div><div class="small-tag" id="answeredCounter">${answered} / ${p.questions.length} answered</div></div>
     <div class="progress-outer"><div class="progress-inner" id="progressBar" style="width:${100*answered/p.questions.length}%"></div></div>
     <div class="question-toolbar"><div class="page-size-group"><label for="perPage">Questions per page</label><input id="perPage" type="number" min="1" max="${p.questions.length}" step="1" value="${p.size}" inputmode="numeric" aria-label="Questions per page"><button class="btn outline" id="showAll" type="button">Show all</button></div><span class="toolbar-note">Choose any number from 1 to ${p.questions.length}.</span></div>
     <div class="exam-layout"><div class="questions-area">${pagerHTML(p,'top')}<div id="questionStack" class="question-stack"></div>${pagerHTML(p,'bottom')}</div><aside class="palette"><h3>Question navigator</h3><p>Jump to any question or page</p><div class="palette-grid">${p.questions.map((q,i)=>`<button data-nav="${i}" title="Question ${i+1}" class="palette-num ${getMarked(q)!==null?'answered':''} ${i>=p.first&&i<p.last?'in-page':''} ${i===atIndex?'active':''}">${i+1}</button>`).join('')}</div><div class="legend"><span><b class="l-green"></b> Answered</span><span><b></b> Empty</span><span><b class="l-violet"></b> Current page</span></div><button id="submitExam" class="btn primary submit-btn">Submit exam →</button><p class="tip">Selections are saved locally. Countdown continues if you leave the tab. A no-limit practice session stays open until you submit.</p></aside></div>`;
@@ -267,6 +288,8 @@ $('#timerOverlay').addEventListener('click',e=>{if(e.target===$('#timerOverlay')
 window.addEventListener('beforeunload',store);
 $('#brand').onclick=e=>{e.preventDefault();if(view==='exam')showDialog('Leave the exam?','Your answers are saved. An active timer will continue running.',home,'Leave exam');else home();};
 function init() {
+  applyTheme(document.documentElement.dataset.theme);
+  $('#themeToggle').addEventListener('click',toggleTheme);
   EXAMS.forEach(ex=>{const x=read(ex.id);if(isExpired(x)){x.submitted={at:x.deadline,auto:true};localStorage.setItem(ATTEMPT_KEY+ex.id,JSON.stringify(x));}});
   home();
 }

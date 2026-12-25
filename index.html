@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090f1e"><title>Normal One — Math 3 Exam Studio</title>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#ffffff"><script>try{document.documentElement.dataset.theme=localStorage.getItem("normalone_color_theme")==="dark"?"dark":"light";}catch{document.documentElement.dataset.theme="light";}</script><title>Normal One — Math 3 Exam Studio</title>
 <link rel="stylesheet" href="style.css"><script>window.MathJax={tex:{inlineMath:[["$","$"],["\\(","\\)"]],displayMath:[["$$","$$"]],packages:{'[+]':['ams']}},svg:{fontCache:'global'},startup:{typeset:false}};</script>
 <script defer src="assets/mathjax.js"></script><script defer src="questions.js"></script><script defer src="sources.js"></script><script defer src="app.js"></script>
 </head>
 <body>
-<div class="noise"></div><header class="topbar"><a href="#" class="brand" id="brand"><span class="brand-icon">N<span class="brand-dot">.</span></span><span>Normal One <small>EXAM STUDIO / MATH 03</small></span></a><div class="topright"><span class="top-chip"><span class="live-dot"></span> OFFLINE READY</span><span class="top-chip subtle">ENGLISH</span></div></header>
+<div class="noise"></div><header class="topbar"><a href="#" class="brand" id="brand"><span class="brand-icon">N<span class="brand-dot">.</span></span><span>Normal One <small>EXAM STUDIO / MATH 03</small></span></a><div class="topright"><span class="top-chip offline-chip"><span class="live-dot"></span> OFFLINE READY</span><button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Toggle light and dark mode"><span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">Dark mode</span></button></div></header>
 <main id="screen" class="wrap"></main><footer class="footer"><span>Normal One • Mathematics III</span><span>Made for focused practice. Based on independently checked answers.</span></footer>
 <div class="overlay hide" id="confirmOverlay"><div class="dialog"><div class="dialog-symbol">!</div><h3 id="dialogTitle">Submit your exam?</h3><p id="dialogText"></p><div class="dialog-actions"><button class="btn secondary" id="cancelDialog">Keep solving</button><button class="btn primary" id="acceptDialog">Submit exam</button></div></div></div>
 <div class="overlay hide" id="timerOverlay" role="dialog" aria-modal="true" aria-labelledby="timerTitle">
